@@ -1,0 +1,59 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [debug, release]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure
+        run: cmake --preset ${{ matrix.config }} -DLOB_BUILD_BENCHMARKS=OFF
+      - name: Build engine, ITCH replay, and tests
+        run: cmake --build --preset ${{ matrix.config }}
+      - name: Test
+        run: ctest --test-dir build/${{ matrix.config }} --output-on-failure
+
+  benchmark-compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure release benchmarks
+        run: cmake --preset release -DLOB_BUILD_TESTS=OFF
+      - name: Compile benchmark and replay targets
+        run: cmake --build --preset release --target lob_bench lob_gap_bench lob_itch_replay lob_itch_extract lob_snapshot_restore lob_mold_capture lob_journal_replay
+
+  tsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure ThreadSanitizer
+        run: cmake --preset tsan
+      - name: Build tests
+        run: cmake --build --preset tsan --target lob_tests
+      - name: Run threaded pipeline tests under ThreadSanitizer
+        run: ./build/tsan/lob_tests --gtest_filter='SpscQueue.*:ShardedMarket.*:LivePipeline.*'
+
+  parser-fuzz-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure libFuzzer
+        run: >-
+          cmake -S . -B build/fuzz -G Ninja
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DLOB_BUILD_TESTS=OFF -DLOB_BUILD_BENCHMARKS=OFF
+          -DLOB_BUILD_HARNESS=OFF -DLOB_BUILD_FUZZERS=ON
+      - name: Build parser fuzzer
+        run: cmake --build build/fuzz --target itch50_fuzz moldudp64_fuzz
+      - name: Smoke fuzz parser
+        run: |
+          ./build/fuzz/itch50_fuzz -runs=20000
+          ./build/fuzz/moldudp64_fuzz -runs=20000

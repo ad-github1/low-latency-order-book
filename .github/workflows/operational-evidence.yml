@@ -1,0 +1,70 @@
+name: operational-evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_full_day:
+        description: Download, verify, and replay the official full-day feed
+        required: true
+        default: false
+        type: boolean
+      itch_url:
+        description: Official NASDAQ ITCH 5.0 gzip URL
+        required: true
+        default: https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/01302019.NASDAQ_ITCH50.gz
+        type: string
+      stock:
+        description: Stock to retain and reconcile
+        required: true
+        default: AAPL
+        type: string
+
+jobs:
+  linux-latency:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure Release
+        run: cmake --preset release -DLOB_BUILD_TESTS=OFF
+      - name: Build evidence targets
+        run: cmake --build --preset release --target lob_harness lob_bench
+      - name: Run pinned trials
+        run: |
+          mkdir -p outputs/evidence
+          scripts/linux_benchmark.sh | tee outputs/evidence/linux-benchmark.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-latency-evidence
+          path: outputs/evidence/linux-benchmark.txt
+
+  full-day-replay:
+    if: ${{ inputs.run_full_day }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure Release
+        run: cmake --preset release -DLOB_BUILD_TESTS=OFF -DLOB_BUILD_BENCHMARKS=OFF -DLOB_BUILD_HARNESS=OFF
+      - name: Build replay targets
+        run: cmake --build --preset release --target lob_itch_extract lob_itch_replay lob_snapshot_restore
+      - name: Verify and replay official feed
+        env:
+          ITCH_URL: ${{ inputs.itch_url }}
+          STOCK: ${{ inputs.stock }}
+        run: |
+          mkdir -p outputs/full-day
+          scripts/full_day_replay.sh "$ITCH_URL" "$STOCK" outputs/full-day | tee outputs/full-day/run.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-day-replay-evidence
+          if-no-files-found: error
+          path: |
+            outputs/full-day/run.txt
+            outputs/full-day/source.md5sum
+            outputs/full-day/*.sha256
+            outputs/full-day/*.replay.txt
+            outputs/full-day/*.resources.txt
+            outputs/full-day/*.snapshot-restore.txt
+            outputs/full-day/*.snapshot

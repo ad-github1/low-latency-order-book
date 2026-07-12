@@ -1,0 +1,5 @@
+#pragma once
+#include <cstdint>
+#include <stdexcept>
+#include <hdr/hdr_histogram.h>
+namespace lob { class HdrHistogram{public:explicit HdrHistogram(std::uint64_t high=10'000'000'000ULL,unsigned sig=3){if(hdr_init(1,static_cast<int64_t>(high),static_cast<int>(sig),&h_)!=0)throw std::runtime_error("hdr_init failed");}~HdrHistogram(){hdr_close(h_);}HdrHistogram(const HdrHistogram&)=delete;HdrHistogram&operator=(const HdrHistogram&)=delete;HdrHistogram(HdrHistogram&&other)noexcept:h_(other.h_){other.h_=nullptr;}HdrHistogram&operator=(HdrHistogram&&other)noexcept{if(this!=&other){hdr_close(h_);h_=other.h_;other.h_=nullptr;}return*this;}void record(std::uint64_t v)noexcept{hdr_record_value(h_,static_cast<int64_t>(v));}[[nodiscard]]std::uint64_t percentile(double p)const noexcept{return static_cast<std::uint64_t>(hdr_value_at_percentile(h_,p));}[[nodiscard]]std::uint64_t count()const noexcept{return static_cast<std::uint64_t>(h_->total_count);}[[nodiscard]]std::uint64_t max()const noexcept{return static_cast<std::uint64_t>(hdr_max(h_));}private:hdr_histogram*h_{};}; }

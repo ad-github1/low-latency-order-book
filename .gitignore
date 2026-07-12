@@ -1,0 +1,9 @@
+/build/
+/perf.data*
+/cachegrind.out*
+.DS_Store
+/work/
+/outputs/
+*.snapshot
+*.wal
+*.gz
